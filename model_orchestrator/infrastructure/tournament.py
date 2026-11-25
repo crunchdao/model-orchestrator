@@ -27,6 +27,7 @@ class TournamentApi(AugmentedModelInfoRepository):
         if response.status_code != 200:
             raise Exception(f"Failed to fetch data from API: {response.status_code} - {response.text}. URL: {url}")
         self.user_mapping = response.json()
+        self.last_user_mapping_refresh = datetime.now()
 
     def loads(self, model_ids: list[str]) -> dict[str, ModelInfo]:
         if self._should_refresh_user_mapping():
@@ -42,26 +43,26 @@ class TournamentApi(AugmentedModelInfoRepository):
             projects = response.json()
             for project in projects:
                 model_id = str(project["id"])
-                if model_id in model_ids:
-                    result[model_id] = ModelInfo(
-                        name=project["name"],
-                        cruncher_name=self.user_mapping.get(str(project["userId"]))
-                    )
+                if model_id not in model_ids:
+                    continue
+                cruncher_name = self.user_mapping.get(str(project["userId"]))
+                if cruncher_name is None:
+                    # unknown user (mapping not refreshed yet): leave the model out, so its last known info is kept
+                    get_logger().debug(f"No user mapping for user {project['userId']} of model {model_id}, keeping its last known info")
+                    continue
+                result[model_id] = ModelInfo(name=project["name"], cruncher_name=cruncher_name)
 
         return result
 
     def _should_refresh_user_mapping(self) -> bool:
-        """Determines if user mapping should be refreshed based on the interval."""
+        """Determines if user mapping should be refreshed based on the interval.
+
+        The refresh time is only recorded by a successful fetch: after a failed one, the next call retries."""
         if self.last_user_mapping_refresh is None:
-            self.last_user_mapping_refresh = datetime.now()  # Initialize on first call
             return True
 
         next_refresh_time = self.last_user_mapping_refresh + timedelta(seconds=self.refresh_user_mapping_interval_seconds)
-        if datetime.now() >= next_refresh_time:
-            self.last_user_mapping_refresh = datetime.now()
-            return True
-
-        return False
+        return datetime.now() >= next_refresh_time
 
 
 if __name__ == "__main__":
