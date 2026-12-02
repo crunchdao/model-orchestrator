@@ -101,7 +101,7 @@ class NomadModelRunner(Runner):
                             "HealthyDeadline": 540000000000,  # 9min
                         },
                         "EphemeralDisk": {
-                            "SizeMB": 8192,
+                            "SizeMB": 2048,  # reservation only: runners use far less, and 8 GiB capped nodes at ~110 jobs
                             "Migrate": False,
                             "Sticky": False,
                         },
