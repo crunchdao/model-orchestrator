@@ -21,6 +21,15 @@ DatabaseInfrastructureConfig = Union[SqliteDatabaseInfrastructureConfig]
 class AwsBuilderInfrastructureConfig(_BaseConfig):
     type: Literal["aws"] = "aws"
     s3_bucket_name: str = Field("crunchdao--competition--staging", description="S3 bucket name for model submissions and resources")
+    s3_endpoint_url: str = Field("", description="Endpoint of an S3-compatible storage such as Cloudflare R2 (defaults to AWS, with the role of the build)")
+    s3_access_key_id: str = Field(
+        default_factory=lambda: os.environ.get("S3_ACCESS_KEY_ID", ""),
+        description="Read-only access key for the S3-compatible storage (defaults to S3_ACCESS_KEY_ID env var)",
+    )
+    s3_secret_access_key: str = Field(
+        default_factory=lambda: os.environ.get("S3_SECRET_ACCESS_KEY", ""),
+        description="Read-only secret key for the S3-compatible storage (defaults to S3_SECRET_ACCESS_KEY env var)",
+    )
     codebuild_project_name: str = Field("model-builder", description="AWS CodeBuild project name for building models")
     ecr_repository_name: str = Field("crunchers-models-staging", description="AWS ECR name for saving models")
     docker_username: str = Field(
