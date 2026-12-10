@@ -4,18 +4,39 @@ phases:
   pre_build:
     commands:
       - echo "$DOCKERFILE_CONTENT" > Dockerfile
+      # each command runs in a new shell, so `storage_cp` is a script and not a function
+      - |
+        cat > /usr/local/bin/storage_cp <<'EOF'
+        #!/bin/sh
+        if [ -z "$S3_ENDPOINT_URL" ]; then
+          exec aws s3 cp "$@"
+        fi
+        AWS_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" \
+        AWS_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
+        AWS_SESSION_TOKEN="" \
+        exec aws s3 cp --endpoint-url "$S3_ENDPOINT_URL" --region auto "$@"
+        EOF
+        chmod +x /usr/local/bin/storage_cp
       - echo "Downloading submission..."
-      - aws s3 cp --recursive "s3://$S3_BUCKET_NAME/submissions/$SUBMISSION_ID/" submission/code
+      - storage_cp --recursive "s3://$S3_BUCKET_NAME/submissions/$SUBMISSION_ID/" submission/code
       - >
         if [ -z "$RESOURCES_ID" ]; then
           echo "resources_id not provided. Ensuring directories exist..."
           mkdir -p resources
         else
           echo "Downloading resources of model..."
-          aws s3 cp --recursive "s3://$S3_BUCKET_NAME/models/$RESOURCES_ID/" resources
+          storage_cp --recursive "s3://$S3_BUCKET_NAME/models/$RESOURCES_ID/" resources
         fi
-      - aws s3 cp --recursive "s3://$S3_BUCKET_NAME/security-credentials/$MODEL_ID/" certificates
-      - aws s3 cp "s3://$S3_BUCKET_NAME/security-credentials/authority/ca.crt" certificates/
+      - mkdir -p certificates
+      # copied by name, so that a missing file fails the build
+      - >
+        if [ "$SECURE" = "True" ]; then
+          echo "Downloading security credentials..." &&
+          storage_cp "s3://$S3_BUCKET_NAME/security-credentials/$MODEL_ID/tls.crt" certificates/ &&
+          storage_cp "s3://$S3_BUCKET_NAME/security-credentials/$MODEL_ID/tls.key" certificates/ &&
+          storage_cp "s3://$S3_BUCKET_NAME/security-credentials/$MODEL_ID/cruncher_msg.json" certificates/ &&
+          storage_cp "s3://$S3_BUCKET_NAME/security-credentials/authority/ca.crt" certificates/;
+        fi
       - ls -l submission/code
       - echo "Connecting to Docker Hub credentials..."
       - echo $DOCKER_TOKEN | docker login -u $DOCKER_USERNAME --password-stdin

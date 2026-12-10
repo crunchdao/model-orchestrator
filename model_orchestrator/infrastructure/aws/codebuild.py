@@ -37,6 +37,9 @@ class AwsCodeBuildModelBuilder(Builder):
             region=crunch.infrastructure.zone if crunch else None,
             project_name=self._aws_config.codebuild_project_name,
             s3_bucket_name=self._aws_config.s3_bucket_name,
+            s3_endpoint_url=self._aws_config.s3_endpoint_url,
+            s3_access_key_id=self._aws_config.s3_access_key_id,
+            s3_secret_access_key=self._aws_config.s3_secret_access_key,
             ecr_repository_name=self._aws_config.ecr_repository_name,
             docker_username=self._aws_config.docker_username,
             docker_token=self._aws_config.docker_token,
@@ -63,7 +66,8 @@ class AwsCodeBuildModelBuilder(Builder):
             resources_id=model.resource_id,
             model_id=model.model_id,
             hardware_type=model.hardware_type,
-            docker_tag=model.docker_tag()
+            docker_tag=model.docker_tag(),
+            secure=crunch.infrastructure.is_secure,
         )
 
         logs_arn = crunch.builder_config['logs_prefix_arn'] + f'/{build_id.split(":")[-1]}'
@@ -108,6 +112,9 @@ class AwsCodeBuild:
         region: Optional[str],
         project_name: str,
         s3_bucket_name: str,
+        s3_endpoint_url: str,
+        s3_access_key_id: str,
+        s3_secret_access_key: str,
         ecr_repository_name: str,
         docker_username: str,
         docker_token: str,
@@ -115,6 +122,9 @@ class AwsCodeBuild:
         self.region = region
         self.project_name = project_name
         self.s3_bucket_name = s3_bucket_name
+        self.s3_endpoint_url = s3_endpoint_url
+        self.s3_access_key_id = s3_access_key_id
+        self.s3_secret_access_key = s3_secret_access_key
         self.ecr_repository_name = ecr_repository_name
         self.docker_username = docker_username
         self.docker_token = docker_token
@@ -123,6 +133,8 @@ class AwsCodeBuild:
         self.account_id = boto3.client("sts").get_caller_identity()["Account"]
         if not self.docker_username or not self.docker_token:
             raise Exception("Docker credentials not found")
+        if self.s3_endpoint_url and not (self.s3_access_key_id and self.s3_secret_access_key):
+            raise Exception("S3 credentials not found")
 
     def create_project(self):
         log_group = 'codebuild-logs'
@@ -201,7 +213,7 @@ class AwsCodeBuild:
         get_logger().debug(f"Project created: {response['project']['name']}, logs ARN prefix: {logs_arn_prefix}")
         return response['project'], logs_arn_prefix
 
-    def start_build(self, submission_id, resources_id, model_id, hardware_type, docker_tag):
+    def start_build(self, submission_id, resources_id, model_id, hardware_type, docker_tag, secure: bool):
         if not bool(submission_id) or submission_id.strip() == "":
             raise ValueError(f"Invalid submission_id: '{submission_id}'.")
 
@@ -216,11 +228,15 @@ class AwsCodeBuild:
                 {"name": "SUBMISSION_ID", "value": str(submission_id), "type": "PLAINTEXT"},  # can't be empty, risk of downloading all codes
                 {"name": "RESOURCES_ID", "value": str(resources_id).strip(), "type": "PLAINTEXT"},  # can't be empty, risk of downloading all models, test is in the buildspec.yml
                 {"name": "HARDWARE_TYPE", "value": hardware_type.value, "type": "PLAINTEXT"},
+                {"name": "SECURE", "value": "True" if secure else "False", "type": "PLAINTEXT"},  # the database gives 0 or 1, the buildspec compares with "True"
                 {"name": "IMAGE_TAG", "value": docker_tag, "type": "PLAINTEXT"},
                 {"name": "DOCKER_TOKEN", "value": self.docker_token, "type": "PLAINTEXT"},
                 {"name": "DOCKER_USERNAME", "value": self.docker_username, "type": "PLAINTEXT"},
                 {"name": "DOCKERFILE_CONTENT", "value": dockerfile, "type": "PLAINTEXT"},
                 {"name": "S3_BUCKET_NAME", "value": self.s3_bucket_name, "type": "PLAINTEXT"},
+                {"name": "S3_ENDPOINT_URL", "value": self.s3_endpoint_url, "type": "PLAINTEXT"},
+                {"name": "S3_ACCESS_KEY_ID", "value": self.s3_access_key_id, "type": "PLAINTEXT"},
+                {"name": "S3_SECRET_ACCESS_KEY", "value": self.s3_secret_access_key, "type": "PLAINTEXT"},
                 {"name": "IMAGE_REPO_NAME", "value": self.ecr_repository_name, "type": "PLAINTEXT"},
             ],
             buildspecOverride=self.get_buildspec_content()
