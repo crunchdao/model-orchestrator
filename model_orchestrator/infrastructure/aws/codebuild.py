@@ -228,7 +228,7 @@ class AwsCodeBuild:
                 {"name": "SUBMISSION_ID", "value": str(submission_id), "type": "PLAINTEXT"},  # can't be empty, risk of downloading all codes
                 {"name": "RESOURCES_ID", "value": str(resources_id).strip(), "type": "PLAINTEXT"},  # can't be empty, risk of downloading all models, test is in the buildspec.yml
                 {"name": "HARDWARE_TYPE", "value": hardware_type.value, "type": "PLAINTEXT"},
-                {"name": "SECURE", "value": str(secure), "type": "PLAINTEXT"},
+                {"name": "SECURE", "value": "True" if secure else "False", "type": "PLAINTEXT"},  # the database gives 0 or 1, the buildspec compares with "True"
                 {"name": "IMAGE_TAG", "value": docker_tag, "type": "PLAINTEXT"},
                 {"name": "DOCKER_TOKEN", "value": self.docker_token, "type": "PLAINTEXT"},
                 {"name": "DOCKER_USERNAME", "value": self.docker_username, "type": "PLAINTEXT"},
